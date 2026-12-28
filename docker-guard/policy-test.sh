@@ -12,7 +12,7 @@ if [ ! -x "$GUARD_CMD" ]; then
 fi
 mkdir -p "$W"
 S=/tmp/guard-test.sock
-printf '{"allowedBindRoots":["%s"]}\n' "$W" > /tmp/guard-main.json
+printf '{"allowedBindRoots":["%s"],"allowedDevices":["/dev/dri"]}\n' "$W" > /tmp/guard-main.json
 export GUARD_SOCKET=$S DOCKER_DAEMON_SOCKET=/tmp/fake-daemon.sock \
        GUARD_STATE=/tmp/guard-state.json GUARD_CONFIG=/tmp/guard-main.json
 
@@ -78,6 +78,9 @@ chk 403 "$(code POST /containers/create '{"Image":"alpine","HostConfig":{"Privil
 chk 403 "$(code POST /containers/create '{"Image":"alpine","HostConfig":{"PidMode":"host"}}')" "pid=host"
 chk 403 "$(code POST /containers/create '{"Image":"alpine","HostConfig":{"NetworkMode":"host"}}')" "network=host"
 chk 403 "$(code POST /containers/create '{"Image":"alpine","HostConfig":{"Devices":[{"PathOnHost":"/dev/sda"}]}}')" "device passthrough"
+chk 201 "$(code POST /containers/create '{"Image":"alpine","HostConfig":{"Devices":[{"PathOnHost":"/dev/dri/renderD128"}]}}')" "allowed device /dev/dri subtree"
+chk 403 "$(code POST /containers/create '{"Image":"alpine","HostConfig":{"Devices":[{"PathOnHost":"/dev/dri","PathInContainer":"/dev/evil"}]}}')" "device remap denied"
+chk 403 "$(code POST /containers/create '{"Image":"alpine","HostConfig":{"Devices":[{"PathOnHost":"/dev/dri","CgroupPermissions":"rwc"}]}}')" "device cgroup 'c' perms denied"
 chk 403 "$(code POST /containers/create '{"Image":"alpine","HostConfig":{"CapAdd":["CAP_SYS_ADMIN"]}}')" "cap-add sys_admin"
 chk 403 "$(code POST /containers/create '{"Image":"alpine","HostConfig":{"SecurityOpt":["apparmor=unconfined"]}}')" "apparmor unconfined"
 chk 403 "$(code POST /containers/create '{"Image":"alpine","Mounts":[{"Type":"bind","Source":"/var","Target":"/x"}]}')" "Mounts[] bind /var"

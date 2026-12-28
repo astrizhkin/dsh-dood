@@ -51,9 +51,28 @@ var dangerousCaps = map[string]bool{
 
 type config struct {
 	AllowedBindRoots []string `json:"allowedBindRoots"`
-	ForceRuntime     string   `json:"forceRuntime"`
-	MaxMemoryBytes   int64    `json:"maxMemoryBytes"`
-	MaxPids          int64    `json:"maxPids"`
+	// AllowedDevices scopes device passthrough: an empty/absent list keeps the
+	// default-deny; an entry allows that exact path and everything beneath it
+	// (e.g. "/dev/dri" allows /dev/dri/renderD128). Remapping a device to a
+	// different in-container path and cgroup 'c' (control) permissions stay
+	// denied regardless of the list.
+	AllowedDevices []string `json:"allowedDevices"`
+	ForceRuntime   string   `json:"forceRuntime"`
+	MaxMemoryBytes int64    `json:"maxMemoryBytes"`
+	MaxPids        int64    `json:"maxPids"`
+}
+
+// deviceAllowed: exact path or anything beneath an allowedDevices entry.
+func (g *guard) deviceAllowed(p string) bool {
+	if p == "" {
+		return false
+	}
+	for _, a := range g.cfg.AllowedDevices {
+		if p == a || strings.HasPrefix(p, strings.TrimSuffix(a, "/")+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 /* ---------------- persisted state ---------------- */
@@ -413,8 +432,26 @@ func (g *guard) validateCreate(b *createBody) string {
 	if hc.NetworkMode == "host" {
 		return "network=host is denied"
 	}
-	if len(hc.Devices) > 0 {
-		return "device passthrough (--device) is denied"
+	for _, raw := range hc.Devices {
+		var d struct {
+			PathOnHost      string
+			PathInContainer string
+			CgroupPerms     string `json:"CgroupPermissions"`
+		}
+		if err := json.Unmarshal(raw, &d); err != nil {
+			return "unparseable device entry is denied"
+		}
+		if !g.deviceAllowed(d.PathOnHost) {
+			return "device passthrough (" + d.PathOnHost + ") is denied: not under allowedDevices"
+		}
+		if d.PathInContainer != "" && d.PathInContainer != d.PathOnHost {
+			return "device remap (" + d.PathOnHost + " -> " + d.PathInContainer + ") is denied"
+		}
+		switch d.CgroupPerms {
+		case "", "rwm", "rw":
+		default:
+			return "device cgroup permissions (" + d.CgroupPerms + ") are denied: only rw/rwm"
+		}
 	}
 	if len(hc.Links) > 0 {
 		return "links to other containers are denied"
@@ -1018,6 +1055,8 @@ func main() {
 	// field by environment variables, which is how docker-compose configures
 	// the guard (compose cannot template absolute host paths into a file).
 	//   GUARD_ALLOWED_BIND_ROOTS  comma-separated; empty string = deny all binds
+	//   GUARD_ALLOWED_DEVICES     comma-separated device paths (each allows its
+	//                             subtree); unset = config file, absent = deny all
 	//   GUARD_FORCE_RUNTIME       e.g. "runsc"
 	//   GUARD_MAX_MEMORY_BYTES    integer, 0 = no cap
 	//   GUARD_MAX_PIDS            integer, 0 = no cap
@@ -1036,6 +1075,14 @@ func main() {
 		for _, r := range strings.Split(v, ",") {
 			if r = strings.TrimSpace(r); r != "" {
 				cfg.AllowedBindRoots = append(cfg.AllowedBindRoots, r)
+			}
+		}
+	}
+	if v, ok := os.LookupEnv("GUARD_ALLOWED_DEVICES"); ok {
+		cfg.AllowedDevices = nil
+		for _, d := range strings.Split(v, ",") {
+			if d = strings.TrimSpace(d); d != "" {
+				cfg.AllowedDevices = append(cfg.AllowedDevices, d)
 			}
 		}
 	}

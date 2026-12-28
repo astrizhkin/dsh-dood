@@ -1,5 +1,6 @@
 {
   "allowedBindRoots": ["/root/dsh-workspace"],
+  "allowedDevices": ["/dev/dri"],
   "forceRuntime": null,
   "maxMemoryBytes": 0,
   "maxPids": 0

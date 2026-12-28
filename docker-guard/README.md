@@ -28,7 +28,9 @@ stdlib-only Go program (`main.go`, static scratch image ≈ 3 MB).
     `HostConfig.Mounts`) must resolve — via `realpath` with symlink resolution
     and nearest-existing-ancestor walk — under `GUARD_ALLOWED_BIND_ROOTS`;
   - denied: `--privileged`, host `pid/ipc/uts/userns/cgroupns/network`
-    namespaces, `--device`, dangerous `--cap-add`, unconfined
+    namespaces, `--device` unless the host path falls under a configured
+    `allowedDevices` entry (default empty = deny all; path remaps and cgroup
+    `c` permissions are denied regardless), dangerous `--cap-add`, unconfined
     seccomp/apparmor, `label=`, `Links`, shared bind propagation, and
     volume `DriverOpts` (`device=`/`type=`/`o=`) bind bypasses.
 - **Ownership tracking.** Containers/execs created through the guard are
@@ -81,6 +83,7 @@ Environment (preferred; compose sets these):
 | Variable | Meaning |
 |---|---|
 | `GUARD_ALLOWED_BIND_ROOTS` | comma-separated absolute host paths allowed as bind sources (empty = deny all binds) |
+| `GUARD_ALLOWED_DEVICES` | comma-separated device host paths allowed for `--device` (each allows its subtree; unset = config-file value, absent = deny all; remaps and `c` perms always denied) |
 | `GUARD_SOCKET` | unix socket the guard listens on (default `/run/guard/guard.sock`) |
 | `DOCKER_DAEMON_SOCKET` | upstream daemon socket (default `/var/run/docker.sock`) |
 | `GUARD_STATE` | ownership state file (default `/var/lib/guard/state.json`) |
@@ -95,7 +98,7 @@ mounted into the guard container read-only at the same absolute path.
 ## Testing
 
 ```bash
-docker compose run --rm guard-test   # 42-assertion policy suite vs a fake daemon
+docker compose run --rm guard-test   # 45-assertion policy suite vs a fake daemon
 bash verify-guard.sh                 # live checks against the real daemon (run on host)
 ```
 
